@@ -91,12 +91,15 @@ class MarketStream:
 
     def _url(self, kind):
         suffix = 'depth@100ms' if kind == 'depth' else 'aggTrade'
-        base = 'stream.binance.com:443' if self.spot else (
+        # 本机所在网络对 stream.binance.com / api.binance.com 有地区限制（451），
+        # 现货改用币安官方行情镜像 data-stream.binance.vision（实测可推送）。
+        base = 'data-stream.binance.vision:443' if self.spot else (
             'fstream.binance.com/public' if kind == 'depth' else 'fstream.binance.com/market')
         return f'wss://{base}/ws/{self.symbol.lower()}@{suffix}'
 
     def _bootstrap(self):
-        url = ('https://api.binance.com/api/v3/depth' if self.spot else
+        # 现货盘口初始化同样走镜像 data-api.binance.vision（主域 api.binance.com 被 451）。
+        url = ('https://data-api.binance.vision/api/v3/depth' if self.spot else
                'https://fapi.binance.com/fapi/v1/depth')
         response = httpx.get(url, params={'symbol': self.symbol, 'limit': 1000}, timeout=6)
         response.raise_for_status()
