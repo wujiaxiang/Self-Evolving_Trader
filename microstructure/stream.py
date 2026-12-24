@@ -100,7 +100,8 @@ class MarketStream:
     def _bootstrap(self):
         # 现货盘口初始化同样走镜像 data-api.binance.vision（主域 api.binance.com 被 451）。
         url = ('https://data-api.binance.vision/api/v3/depth' if self.spot else
-               'https://fapi.binance.com/fapi/v1/depth')
+               # 合约盘口初始化走 www.binance.com 镜像（fapi.binance.com 被 451）。
+               'https://www.binance.com/fapi/v1/depth')
         response = httpx.get(url, params={'symbol': self.symbol, 'limit': 1000}, timeout=6)
         response.raise_for_status()
         return OrderBook(response.json(), self.spot)

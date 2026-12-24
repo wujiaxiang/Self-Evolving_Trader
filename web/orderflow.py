@@ -12,8 +12,10 @@ import httpx
 from microstructure import options as opt
 from microstructure.symbols import resolve
 
-BASE = 'https://fapi.binance.com'
-EOPT = 'https://eapi.binance.com'
+# 本机网络对 fapi/eapi 专属域名有地区限制（451）；www.binance.com 镜像了
+# 相同的 /fapi/v1/* 与 /eapi/v1/* 公共接口（实测 200），改走它。
+BASE = 'https://www.binance.com'
+EOPT = 'https://www.binance.com'
 _client = httpx.Client(timeout=5)
 _HISTORY = Path(__file__).resolve().parents[1] / 'episodes_live' / 'derivatives.sqlite3'
 _SUPPORTED = ['5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d']

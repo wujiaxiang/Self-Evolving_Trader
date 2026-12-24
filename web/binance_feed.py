@@ -9,7 +9,9 @@ import httpx
 import pandas as pd
 from sim import data as D
 
-BASE = "https://fapi.binance.com"
+# 本机网络对 fapi.binance.com 有地区限制（451）；www.binance.com 镜像了
+# 相同的 /fapi/v1/* 公共接口（实测 200，含 klines/depth/premiumIndex），改走它。
+BASE = "https://www.binance.com"
 _TF_SEC = {"15m": 900, "1h": 3600}
 
 
