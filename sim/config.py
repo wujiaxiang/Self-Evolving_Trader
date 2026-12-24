@@ -1,6 +1,7 @@
 """全局配置。改默认规则就改这里。"""
 import datetime as _dt
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,8 +112,19 @@ CARD_VOL_MAX = 3                # 最多列几根放量的
 CARD_AFTER_MAX = 10             # "之后发生了什么"最多列几步
 
 # 参考价成交后的成本估算，单位 bp = 0.01%；默认零兼容旧记录，按交易品种校准。
-SPREAD_BPS = 0.0       # 全点差，每边扣一半
-SLIPPAGE_BPS = 0.0     # 每边平均执行损耗（所有成交统一估计）
-COMMISSION_BPS = 0.0   # 单边成交额费率
+# 不改代码也能配置：用环境变量覆盖（start.sh 已按币安 U 本位永续真实成本注入，
+# 保守 taker 口径：taker 5bp + 每边滑点 ~2.5 tick + 全点差 2 tick）。
+# 回测想扣成本：export 同样三个变量再跑；不 export 则为零成本口径。
+def _bps_env(name: str) -> float:
+    """从环境变量读 bp 成本参数；缺省/非法值一律 0（保持旧记录兼容）。"""
+    try:
+        return float(os.environ.get(name, "0"))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+SPREAD_BPS = _bps_env("TRADER_SPREAD_BPS")        # 全点差，每边扣一半
+SLIPPAGE_BPS = _bps_env("TRADER_SLIPPAGE_BPS")    # 每边平均执行损耗（所有成交统一估计）
+COMMISSION_BPS = _bps_env("TRADER_COMMISSION_BPS")  # 单边成交额费率
 # 同一根 K 线里同时碰到止损和止盈时，用 tick 判断谁先到
 USE_TICK_FOR_SAME_BAR = True
