@@ -108,43 +108,92 @@ curl -s http://127.0.0.1:8777/api/state | head -c 300
 
 ## 7. 长期运行
 
-**systemd（云主机推荐）**
+两套方案任选其一，文件都在仓库里：
 
-```ini
-[Unit]
-Description=Self-Evolving Trader
-After=network-online.target
+| 文件 | 用途 |
+| --- | --- |
+| [Dockerfile](../Dockerfile) | 镜像：python:3.13-slim + requirements，非 root 用户 `trader`(10001)，暴露 8777 |
+| [docker-compose.yml](../docker-compose.yml) | 单机编排：重启策略、健康检查、日志轮转、端口只绑回环 |
+| [.dockerignore](../.dockerignore) | 排除 .venv/.git/运行产物/密钥文件（`web/.model_cfg.json` 等） |
+| [deploy/healthcheck.py](healthcheck.py) | 容器 HEALTHCHECK 与外部监控共用的探针 |
+| [deploy/systemd/self-evolving-trader.service](systemd/self-evolving-trader.service) | systemd 单元，含加固项 |
+| [deploy/nginx/self-evolving-trader.conf](nginx/self-evolving-trader.conf) | 反代 + Basic Auth + SSE 专用 location |
 
-[Service]
-WorkingDirectory=/opt/Self-Evolving_Trader
-Environment=AI_API_KEY=sk-xxxx
-ExecStart=/opt/Self-Evolving_Trader/start.sh
-Restart=always
-RestartSec=5
-User=trader
+### 7.1 Docker / Compose
 
-[Install]
-WantedBy=multi-user.target
+```bash
+cd /workspace/Self-Evolving_Trader-frr5vsly
+cat > .env <<'EOF'
+AI_API_KEY=sk-xxxx
+EOF
+docker compose up -d --build
+docker compose ps          # STATUS 里应出现 (healthy)
+docker compose logs -f
 ```
 
-**容器**
+- **日志**：json-file 驱动，单文件 10m × 3 轮转（见 compose 的 `logging`）；前台看 `docker compose logs -f`。
+- **健康检查**：镜像内 `HEALTHCHECK` 每 30s 打 `/api/state`，要求 200 且 `price` 已就绪；`start_period=90s` 覆盖首启拉历史 K 线。探针**不把 `error` 字段算失败**——缺 AI Key 时该字段有提示但行情正常，不该让容器反复重启。
+- **重启策略**：`restart: unless-stopped`（手动 stop 不会被拉起，崩溃/重启宿主机会自动恢复）。
+- **环境变量**：`env_file: .env`（可选，不存在也能起）+ `environment` 里注入 `BINANCE_API_BASE`、`TRADER_COMMISSION_BPS`、`TRADER_SLIPPAGE_BPS`、`TRADER_SPREAD_BPS`、`PORT`。
+- **端口**：`127.0.0.1:8777:8777`，只在宿主回环上，公网入口交给 nginx；只想要局域网直连再改成 `8777:8777`。
+- **行情出口**：容器内 `127.0.0.1` 是容器自己。宿主直连正常→`BINANCE_API_BASE` 留空；宿主要走本地转发→
+  `BINANCE_API_BASE=http://host.docker.internal:8899`（compose 已加 `host-gateway` 映射），宿主上先跑
+  `python deploy/binance_relay.py 8899`。
+- **数据保留**：默认无挂载，容器重建会丢设置页配置与热力图缓存。要保留先 `touch web/.live_settings.json web/.heat_cache.jsonl`，再放开 compose 里的 `volumes` 注释段（不能直接挂目录到 `/app/web`，会遮住代码和静态文件）。
 
-```dockerfile
-FROM python:3.13-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-EXPOSE 8777
-CMD ["python", "-m", "uvicorn", "web.server:app", "--host", "0.0.0.0", "--port", "8777"]
+### 7.2 systemd
+
+```bash
+sudo useradd -r -s /usr/sbin/nologin trader
+sudo mkdir -p /opt/Self-Evolving_Trader /etc/self-evolving-trader
+sudo cp -r . /opt/Self-Evolving_Trader && cd /opt/Self-Evolving_Trader
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+sudo chown -R trader:trader /opt/Self-Evolving_Trader
+
+sudo install -m 0640 -o root -g trader /dev/null /etc/self-evolving-trader/env
+sudo tee /etc/self-evolving-trader/env >/dev/null <<'EOF'
+AI_API_KEY=sk-xxxx
+TRADER_COMMISSION_BPS=5.0
+TRADER_SLIPPAGE_BPS=0.05
+TRADER_SPREAD_BPS=0.04
+EOF
+
+sudo cp deploy/systemd/self-evolving-trader.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now self-evolving-trader
+systemctl status self-evolving-trader
 ```
 
-注意：容器内同样需要一个可达的币安行情出口（直连或 `BINANCE_API_BASE` 指向转发）。
+- **启动方式**：直接跑 `uvicorn web.server:app --host 127.0.0.1 --port 8777`（不走 `start.sh`，成本口径由 `EnvironmentFile` 注入；只监听回环，公网交给 nginx）。
+- **日志**：`StandardOutput=journal`，用 `journalctl -u self-evolving-trader -f` 或 `-n 200`；`SyslogIdentifier=set-trader` 便于过滤。
+- **重启策略**：`Restart=always` + `RestartSec=5`；`StartLimitIntervalSec=60`/`StartLimitBurst=5` 防止崩溃时空转刷日志。停服信号 `SIGINT`，`TimeoutStopSec=30` 给 uvicorn 优雅退出。
+- **健康检查**：单元本身不做主动探测（进程存活即算运行），外部用 `python deploy/healthcheck.py` 或
+  `curl -fsS http://127.0.0.1:8777/api/state` 挂到监控；也可写一个 `.timer` 每分钟跑一次探针。
+- **加固**：`NoNewPrivileges`、`PrivateTmp`、`ProtectSystem=strict`、`ProtectHome`、`ReadWritePaths=/opt/Self-Evolving_Trader`（运行期只写工作目录）。
+- **环境变量**：统一放 `/etc/self-evolving-trader/env`（`root:trader 0640`），不写进 unit、不进仓库。
 
-**公网暴露前必须加一层**：页面与 `/api/*` 无任何鉴权，建议 nginx 反代 + Basic Auth / SSO，只暴露 443。
+### 7.3 公网反代与鉴权
 
-## 8. 本次部署结论
+页面和 `/api/*` **没有任何鉴权**，直接暴露等于把 AI 调用与账户名下的模型额度给所有人。用 [deploy/nginx/self-evolving-trader.conf](nginx/self-evolving-trader.conf)：
 
-- 依赖安装、服务启动、113 个单测全部通过；页面与全部读接口 200。
-- 默认品种 XAUTUSDT / 15m 行情已实时刷新（价格、ATR、K 线、热力图）。
-- 唯一的空缺是 AI Key：不配置时每根 K 线会失败一次并提示"请先在设置页填写 API Key"，其余功能正常。
+```bash
+sudo htpasswd -c /etc/nginx/.htpasswd trader
+sudo cp deploy/nginx/self-evolving-trader.conf /etc/nginx/conf.d/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+要点：80→443 跳转；Basic Auth（或换成 SSO/OAuth 网关）；`limit_req` 限流（页面 1s 轮询，单用户约 3 r/s，配置给到 10 r/s + burst 30）；`/api/stream` 单独关 `proxy_buffering` 并把 `proxy_read_timeout` 放到 1h，否则 AI 逐字流会被缓冲住；补 `X-Frame-Options` 等安全头。
+
+## 8. 本次部署与验证结论
+
+| 项目 | 结果 |
+| --- | --- |
+| 依赖 | 从零建 venv 执行 `pip install -r requirements.txt` 成功（等价于镜像构建层），导入 fastapi/uvicorn/pandas/numpy/pyarrow/websocket 全部通过 |
+| 单测 | `pytest tests -q` → 113 passed |
+| 服务 | `deploy/run_sandbox.sh` 起在 `0.0.0.0:8777`，`/api/state` 返回 XAUTUSDT/15m，`price=3624.9`，`error` 为空 |
+| 页面 | 桌面浏览器打开 `http://localhost:8777/`，顶栏价格、M15 主图、H1、右栏均渲染，无"连接中断" |
+| 容器路径 | 沙箱无 Docker daemon，无法 `docker build`；改用"干净 venv + 镜像 CMD + 同一份 `requirements.txt` + 同一探针"在 8778 实跑：`healthcheck.py` 返回 `ok ... price=3624.89` 退出 0；停服务后探针返回 `unhealthy` 退出 1。compose YAML 已用 PyYAML 解析校验 |
+| systemd | 沙箱 PID 1 是 tini 不是 systemd，无法 `systemctl start`；`systemd-analyze verify` 校验 unit 语法与加固指令，退出码 0 |
+| nginx | 沙箱未装 nginx，配置未做 `nginx -t`；上线前必须在目标机执行一次 |
+
+唯一空缺仍是 AI Key：不配置时每根 K 线会失败一次并提示"请先在设置页填写当前接口的 API Key"，行情与页面不受影响。

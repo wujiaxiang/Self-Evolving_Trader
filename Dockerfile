@@ -27,5 +27,4 @@ HEALTHCHECK --interval=30s --timeout=6s --start-period=90s --retries=3 \
     CMD ["python", "deploy/healthcheck.py"]
 
 # 不用 start.sh：成本变量交给编排层注入，避免镜像里写死口径
-CMD ["python", "-m", "uvicorn", "web.server:app", \
-     "--host", "0.0.0.0", "--port", "8777", "--log-level", "info"]
+CMD ["python", "-m", "uvicorn", "web.server:app", "--host", "0.0.0.0", "--port", "8777", "--log-level", "info"]
