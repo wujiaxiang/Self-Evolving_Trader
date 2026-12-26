@@ -1138,12 +1138,15 @@
     const isFutures = CFG.source === "binance";
     const isMT5 = CFG.source === "mt5";
     const sourceHint = isFutures ? "币安合约（U 本位永续）公开行情，无需 API Key。"
-      : isBinance ? "默认使用币安官方现货公共行情端点直连，无需 API Key 或代理。"
+      : isBinance ? "使用币安官方现货公共行情端点直连，无需 API Key 或代理。"
       : isMT5 ? "MT5 读取本机已登录的终端；取不到行情时不会回退到币安。"
       : "TradingView 使用匿名行情，需安装 tvDatafeed。部分品种可能延迟或不可用。";
-    const symbolHint = isBinance ? `输入币安${isFutures ? "合约" : "现货"}代码（如 ${isFutures ? "XRPUSDT" : "XAUTUSDT"}）。`
+    const symbolHint = isBinance ? `输入币安${isFutures ? "合约" : "现货"}代码（如 ${isFutures ? "ETHUSDT" : "XAUTUSDT"}）。`
       : isMT5 ? "可填 XAUUSD 自动匹配经纪商后缀；多个匹配时请填完整名称，如 XAUUSD.E。"
       : "按 交易所:品种 输入，如 OANDA:XAUUSD 或 NASDAQ:AAPL。";
+    const ep = CFG.endpoint;
+    const endpointHint = ep && ep.active
+      ? `${ep.verified ? "当前" : "默认"}行情站点：${esc(ep.active)}（失败/超时自动切换备份站点，最多 ${ep.max_rounds} 轮重试）。` : "";
     const auxDisabled = isBinance ? "" : "disabled";
     const assistSwitch = (id, name, checked, available, restriction) => available
       ? `<label class="switch"><input type="checkbox" id="${id}" aria-label="${name}" ${checked ? "checked" : ""}><span class="slider"></span></label>`
@@ -1151,6 +1154,9 @@
     const sa = CFG.sources.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
     const iv = CFG.intervals.map(x => `<option value="${x}">${x}</option>`).join("");
     const symbolOptions = CFG.presets.map(x => `<option value="${esc(x)}"></option>`).join("");
+    const free = (CFG.model && CFG.model.free_pool) || {};
+    const freeState = !free.enabled ? "免费池已关闭"
+      : free.available === true ? "免费通道可用" : free.available === false ? "免费通道暂不可用" : "免费通道待验证";
     $("tab-settings").innerHTML = `
       ${activeId ? `<div class="set-hint">当前市场：${esc(sourceNames[CFG.source] || CFG.source)} · ${esc(CFG.symbol)} · ${esc(CFG.interval)}。品种和周期设置只修改此市场。</div>` : ''}
       <div class="card"><div class="card-h"><span class="card-t">ASSIST · AI 辅助数据</span>
@@ -1169,7 +1175,7 @@
 
       <div class="card"><div class="card-h"><span class="card-t">SOURCE · 数据源</span></div>
         <div class="set-row"><label for="setSource">数据源</label><select class="sel source-control" id="setSource">${sa}</select></div>
-        <div class="set-hint">${sourceHint}</div>
+        <div class="set-hint">${sourceHint}${endpointHint ? " " + endpointHint : ""}</div>
         ${isBinance ? `<div class="set-row settings-actions">
           <span class="set-label">还没有注册币安账号？</span>
           <a class="icon-btn source-control source-register" href="/static/binance-guide/index.html" target="_blank" rel="noopener noreferrer">注册币安账户</a>
@@ -1193,7 +1199,7 @@
       </div>
 
       <div class="card"><div class="card-h"><span class="card-t">MODEL · 模型</span>
-        <span class="muted small">${CFG.model && CFG.model.is_custom ? "自定义" : "默认网关"}</span></div>
+        <span class="muted small">${CFG.model && CFG.model.is_custom ? "自定义" : "默认网关"} · ${freeState}</span></div>
         <div class="set-row"><label>API URL</label>
           <input class="txt w" id="setBase" placeholder="https://.../v1" value="${esc(CFG.model ? CFG.model.base : "")}"></div>
         <div class="set-row"><label>模型名</label>
@@ -1206,7 +1212,7 @@
           <span class="muted small" id="modelMsg" role="status" style="margin-left:auto"></span>
           <button class="icon-btn" id="saveModel">
             <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>保存模型</button></div>
-        <div class="set-hint settings-footer">填写 API 基础地址，不带 /chat/completions；留空使用默认接口。切换地址时请填写对应的 Key。Key 仅保存在本地，保存后下次调用生效。</div></div>
+        <div class="set-hint settings-footer">优先使用内置免费模型池（${free.lanes || 0} 条免费通道 / ${free.candidates || 0} 个候选模型）；免费通道全部不可用时才走下面填写的付费接口，没有可用付费 Key 会明确提示。填写 API 基础地址，不带 /chat/completions；留空使用默认接口。切换地址时请填写对应的 Key。Key 仅保存在本地，保存后下次调用生效。</div></div>
 
       <div class="card"><div class="card-h"><span class="card-t">RULES · 规则参数</span></div>
         <div class="settings-item">

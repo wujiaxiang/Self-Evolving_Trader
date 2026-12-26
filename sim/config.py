@@ -50,7 +50,8 @@ def set_timeframe(base_interval: str):
     return high_interval
 
 # 预设品种（也可手动输入，程序会去币安核对）
-PRESET_SYMBOLS = ["XAUUSDT", "XAGUSDT", "BTCUSDT", "ETHUSDT", "SOLUSDT"]
+# 首个即默认标的：币安 ETHUSDT 永续合约。
+PRESET_SYMBOLS = ["ETHUSDT", "BTCUSDT", "SOLUSDT", "XAUUSDT", "XAGUSDT"]
 
 def _load_dates(path):
     """本地 JSON：train_end、sample_start、sample_end，均为 YYYY-MM-DD（UTC）。

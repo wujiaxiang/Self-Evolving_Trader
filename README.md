@@ -160,13 +160,14 @@ episodes/       回测局 97 个；episodes_live/ 实盘局（目前 0 个，端
 - K 线：`D:\MT5_K线数据\XAUUSD_M15.parquet`、`..._H1.parquet`（到 2026-09；`time` 秒级 Unix）
 - tick：`D:\MT5_tick数据\tickmonths\XAUUSD_YYYYMM.parquet`（`ms` 毫秒级；`bid_p`/`ask_p` 为价格×100）
 
-默认使用内置默认接口。API Key 可在设置页填写，或通过环境变量提供；切换 API URL 时请填写对应接口的 Key。**不要提交密钥。**
+默认使用内置默认接口。模型调用**优先走仓库内置的免费模型池/免费通道**，全部不可用时才改用下面填写的付费接口；两者都不可用时会明确提示「免费模型池无可用通道，请配置付费 API Key」。免费池全部失败后冷却 5 分钟再试，`TRADER_FREE_POOL=0` 可关闭免费优先（回测时也可用）。API Key 可在设置页填写，或通过环境变量提供；切换 API URL 时请填写对应接口的 Key。**不要提交密钥。**
 
 ## 实战看盘
 
-- 币安 USDⓈ-M 公开接口，无需 key。预设 XAUUSDT/XAGUSDT/BTCUSDT/ETHUSDT/SOLUSDT，也可手填（程序核对合约存在）。周期 5m/15m/30m/1h/4h，大周期自动配。
+- 默认行情：币安 U 本位永续 **ETHUSDT**（`binance` 源，走 `/fapi/v1/*`），无需 key。预设 ETHUSDT/BTCUSDT/SOLUSDT/XAUUSDT/XAGUSDT，也可手填（程序核对合约存在）；币安现货源（`binance_spot`）仍可用。周期 5m/15m/30m/1h/4h，大周期自动配。
+- 行情站点容错：`web/binance_feed.py`（合约）与 `web/binance_spot.py`（现货）都按候选站点列表请求，网络失败/超时/451/5xx 自动换下一个站点，全部轮询最多 2 轮（重试上限）；当前使用站点记录在 `endpoint_info()`，设置页「数据源」会显示。可用 `BINANCE_FUTURES_BASES`（逗号分隔）或 `BINANCE_FUTURES_API_BASE` 配置合约候选站点，用 `BINANCE_API_BASE`/`BINANCE_SPOT_API_BASE` 配置现货站点。
 - 页面：顶栏品种+周期+价格+AI 状态+收盘倒计时；M15 主图 + H1 小图 + 右栏（决策/持仓/时间线/设置）。切换品种/周期只在设置页做。不显示战绩、今日 R、MT5 灯。
-- 两个 AI 辅助开关（独立）：**订单流/期权辅助**（持仓量变化、主动买卖量、多空占比、期权墙、Max Pain、Put/Call、IV；期权接口用 `underlyingAsset=XAU`）；**热力图/成交量辅助**（挂单墙、现价±1ATR 挂单量比、成交量分布 POC/价值区）。原则：只给数字和中性描述、不下结论，取不到的部分自动跳过。
+- 两个 AI 辅助开关（独立）：**订单流/期权辅助**（持仓量变化、主动买卖量、多空占比、期权墙、Max Pain、Put/Call、IV；期权的 `underlyingAsset` 按当前品种自动取，如 ETH）；**热力图/成交量辅助**（挂单墙、现价±1ATR 挂单量比、成交量分布 POC/价值区）。原则：只给数字和中性描述、不下结论，取不到的部分自动跳过。
 - 图上两层（可单独关）：挂单热力图（每 10 秒快照，青=买、红=卖）；成交量分布（近 72 小时 1 分钟 K 线估算，POC 金线）。
 - 存盘（重启不丢，均在 .gitignore）：设置值 `web/.live_settings.json`；热力图分钟桶 `web/.heat_cache.jsonl`（保留 48 小时）；模型自定义 `web/.model_cfg.json`。
 

@@ -177,13 +177,23 @@ def load_settings(path: Path | None = SETTINGS_FILE) -> dict:
         return {}
 
 
-DEFAULT_SOURCE = "binance_spot"
-DEFAULT_MARKET_SOURCE = DEFAULT_SOURCE  # 新部署默认币安现货 XAUTUSDT，已有设置优先。
-SOURCES = [(DEFAULT_SOURCE, "币安现货"), ("binance", "币安合约"), ("mt5", "MetaTrader 5 (MT5)"),
+SPOT_SOURCE = "binance_spot"
+DEFAULT_SOURCE = "binance"              # 新部署默认币安 U 本位永续
+DEFAULT_SYMBOL = "ETHUSDT"              # 默认标的：币安 ETHUSDT 永续合约
+DEFAULT_MARKET_SOURCE = DEFAULT_SOURCE  # 已有设置优先，不会覆盖用户已保存的品种
+SOURCES = [("binance", "币安合约"), (SPOT_SOURCE, "币安现货"), ("mt5", "MetaTrader 5 (MT5)"),
            ("tradingview", "TradingView")]
 _SOURCE_NAMES = dict(SOURCES)
-_FEEDS = {DEFAULT_SOURCE: SPOT, "binance": F, "mt5": MT5, "tradingview": TV}
-_BINANCE_SOURCES = {DEFAULT_SOURCE, "binance"}
+_FEEDS = {SPOT_SOURCE: SPOT, "binance": F, "mt5": MT5, "tradingview": TV}
+_BINANCE_SOURCES = {SPOT_SOURCE, "binance"}
+
+
+def _default_symbol(source: str) -> str:
+    if source == "mt5":
+        return MT5.PRESETS[0]
+    if source == DEFAULT_SOURCE:
+        return DEFAULT_SYMBOL
+    return _presets(source)[0]
 
 
 def _normalize_symbol(symbol: str, source: str) -> str | None:
@@ -212,7 +222,7 @@ def saved_market(path: Path | None = SETTINGS_FILE) -> tuple[str, str, str]:
     source = source if has_source else DEFAULT_MARKET_SOURCE
     stored_symbol = s.get("symbol") if has_source else None
     sym = _normalize_symbol(stored_symbol, source) if isinstance(stored_symbol, str) else None
-    sym = sym or (MT5.PRESETS[0] if source == 'mt5' else _presets(source)[0])
+    sym = sym or _default_symbol(source)
     iv = s.get("interval", "15m")
     if not isinstance(iv, str) or iv not in C.TF_PAIR:
         iv = "15m"
@@ -236,7 +246,7 @@ class LiveEngine:
         if instance_id:
             settings_path = None  # 多路设置由管理器统一持久化
         self.settings_path = settings_path       # None = 不存盘（测试用）
-        self.symbol = symbol if symbol is not None else _presets(source)[0]
+        self.symbol = symbol if symbol is not None else _default_symbol(source)
         self.source = source
         self._market_lock = threading.Lock()  # 切源与 AI 推进互斥；不会在持锁时等待行情
         self.interval = interval
@@ -266,7 +276,7 @@ class LiveEngine:
             heat_cache = heat_cache.with_name(f'{prefix}_cache.jsonl')
         spot_cache = heat_cache.with_name(f'{prefix}_spot_cache.jsonl') if heat_cache else None
         self._heat_feeds = {"binance": HEAT.HeatFeed(cache_path=heat_cache),
-                            DEFAULT_SOURCE: HEAT.HeatFeed(cache_path=spot_cache, feed=SPOT)}
+                            SPOT_SOURCE: HEAT.HeatFeed(cache_path=spot_cache, feed=SPOT)}
         self.history: list[dict] = []          # 已结束的实盘局（新的在后）
         self.pending_labels: list[str] = []
         self.started = False
@@ -495,7 +505,7 @@ class LiveEngine:
                     if stream is None:
                         try:
                             from microstructure.stream import MarketStream
-                            stream = MarketStream(symbol, spot=source == DEFAULT_SOURCE)
+                            stream = MarketStream(symbol, spot=source == SPOT_SOURCE)
                             with self.lock:
                                 self._capture_stream = stream
                                 if self._stop_event.is_set():
@@ -1115,11 +1125,14 @@ class LiveEngine:
         with self.lock:
             market = self.switch_req or {"source": self.source, "symbol": self.symbol, "interval": self.interval}
         source, interval = market["source"], market["interval"]
+        feed = _FEEDS[source]
+        endpoint = getattr(feed, "endpoint_info", None)
         return {
             "source": source, "symbol": market["symbol"], "interval": interval,
             "high_interval": C.TF_PAIR[interval],
             "presets": _presets(source), "intervals": list(C.TF_PAIR.keys()),
             "sources": SOURCES,
+            "endpoint": endpoint() if endpoint else None,
             "atr_mult": C.ATR_MULT, "min_tp1_atr": C.MIN_TP1_ATR,
             "cards_per_side": C.CARDS_PER_SIDE, "min_tp1_retry": C.MAX_TP1_RETRY,
             "orderflow": self.orderflow_on,
@@ -1190,8 +1203,7 @@ class LiveEngine:
         if not isinstance(iv, str) or iv not in C.TF_PAIR:
             return {"ok": False, "error": "不支持的周期"}
         if symbol is None:
-            symbol = current["symbol"] if target == current["source"] else (
-                MT5.PRESETS[0] if target == 'mt5' else _presets(target)[0])
+            symbol = current["symbol"] if target == current["source"] else _default_symbol(target)
         if not isinstance(symbol, str):
             return {"ok": False, "error": "无效的品种"}
         sym = _normalize_symbol(symbol, target)
@@ -1441,7 +1453,7 @@ class LiveEngine:
             stream = self._capture_stream
             timeouts = []
             if (self.orderflow_on and self.source in _BINANCE_SOURCES and stream is not None
-                    and stream.symbol == self.symbol and stream.spot == (self.source == DEFAULT_SOURCE)):
+                    and stream.symbol == self.symbol and stream.spot == (self.source == SPOT_SOURCE)):
                 timeouts = stream.timed_out_streams()
             return {
                 "stream_timeouts": timeouts,

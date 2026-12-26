@@ -1,12 +1,15 @@
-"""币安只读现货行情：默认直连官方公共市场数据端点，不读取系统代理。"""
+"""币安只读现货行情：按候选站点列表直连官方公共市场数据端点，不读取系统代理。"""
 from __future__ import annotations
 
+import logging
 import os
 
 import httpx
 
 from microstructure.symbols import SPOT_PRESETS
-from .binance_feed import FeedError, decode_klines
+from .binance_feed import decode_klines, request_json
+
+logger = logging.getLogger(__name__)
 
 PRESETS = list(SPOT_PRESETS)
 API_PREFIX = "/api/v3"
@@ -18,38 +21,49 @@ _DEFAULT_BASES = (
     "https://api-gcp.binance.com",
     "https://api1.binance.com",
 )
+MAX_ROUNDS = 2                      # 全部站点轮询的最大轮数（重试上限）
 _client = httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False)
-_active_base = None
+_ACTIVE = None                      # 当前正在使用的站点
+
+
+def _configured() -> list[str]:
+    value = os.environ.get("BINANCE_API_BASE", "").strip().rstrip("/")
+    if not value:
+        value = os.environ.get("BINANCE_SPOT_API_BASE", "").strip().rstrip("/")
+    return [value] if value else []
+
+
+def candidate_bases() -> tuple[str, ...]:
+    return tuple(dict.fromkeys(_configured() + list(_DEFAULT_BASES)))
+
+
+def _ordered() -> tuple[str, ...]:
+    return tuple(dict.fromkeys(
+        ([_ACTIVE] if _ACTIVE else []) + _configured() + list(_DEFAULT_BASES)))
+
+
+def active_base() -> str:
+    return _ACTIVE or candidate_bases()[0]
+
+
+def endpoint_info() -> dict:
+    return {"active": active_base(), "verified": bool(_ACTIVE),
+            "candidates": list(candidate_bases()),
+            "configured": bool(_configured()), "max_rounds": MAX_ROUNDS}
+
+
+def _set_active(base: str) -> None:
+    global _ACTIVE
+    if _ACTIVE != base:
+        _ACTIVE = base
+        logger.info("币安现货行情站点切换为 %s", base.split("://", 1)[-1].split("/", 1)[0])
 
 
 def _get(path: str, params: dict):
-    global _active_base
-    override = os.environ.get("BINANCE_API_BASE", "").strip().rstrip("/")
-    bases = tuple(dict.fromkeys(([override] if override else []) + list(_DEFAULT_BASES)))
-    # 成功的端点继续用，避免每次轮询重复等待不可达的域名。
-    ordered = list(dict.fromkeys(([override] if override else []) +
-                                 ([_active_base] if _active_base in bases else []) + list(bases)))
-    last = "无可用端点"
-    for base in ordered:
-        try:
-            response = _client.get(base + path, params=params)
-        except httpx.HTTPError as exc:
-            last = type(exc).__name__
-            continue
-        if response.status_code == 200:
-            try:
-                data = response.json()
-            except ValueError:
-                last = "响应不是 JSON"
-                continue
-            _active_base = base
-            return data
-        last = f"HTTP {response.status_code}"
-        if response.status_code in (418, 429):
-            raise FeedError(f"币安现货接口限流（{last}）")
-        if response.status_code == 400:
-            raise FeedError(f"币安现货拒绝了请求（{last}）")
-    raise FeedError(f"币安现货公共行情端点不可用（{last}）")
+    data, base = request_json(path, params, bases=_ordered(), client=_client,
+                              label="币安现货", max_rounds=MAX_ROUNDS)
+    _set_active(base)
+    return data
 
 
 def klines(symbol: str, interval: str, limit: int):

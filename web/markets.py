@@ -320,7 +320,7 @@ class MarketManager:
                     src, sym, iv = _target(e)
                     target = body.get('source', src)
                     if isinstance(target, str) and target in live._FEEDS and target != src:
-                        sym = live.MT5.PRESETS[0] if target == 'mt5' else live._presets(target)[0]
+                        sym = live._default_symbol(target)
                     key = _key(target, body.get('symbol', sym), body.get('interval', iv))
                     if target == 'mt5':
                         key = (target, live.MT5.cached_symbol(key[1]), key[2])

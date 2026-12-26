@@ -28,8 +28,15 @@ CANDIDATES = DECIDE_ORDER
 
 _UA = "Self-Evolving-Trader/client"
 _TIMEOUT_S = 300.0
+_CONNECT_S = 10.0
 _TOTAL_BUDGET_S = 300.0 * 60
 _MAX_TOKENS = None
+
+
+def _timeout(remaining: float):
+    """连接阶段用短超时，尽快判定免费站点不可达；生成阶段保持长超时。"""
+    limit = min(_TIMEOUT_S, remaining)
+    return httpx.Timeout(limit, connect=min(_CONNECT_S, limit))
 
 
 def _headers(lane: str) -> dict[str, str]:
@@ -63,7 +70,7 @@ def try_free_pool(payload: dict, send=None, validate=None, max_candidates: int =
         try:
             response = send(f"{base.rstrip('/')}/chat/completions",
                             headers=_headers(lane), json=body,
-                            timeout=min(_TIMEOUT_S, remaining))
+                            timeout=_timeout(remaining))
             status = getattr(response, "status_code", 0)
             if status != 200:
                 raise RuntimeError(f"HTTP {status}")
@@ -107,7 +114,7 @@ def try_free_pool_stream(payload: dict, validate=None, max_candidates: int = 60,
         try:
             with httpx.stream("POST", f"{base.rstrip('/')}/chat/completions",
                               headers=_headers(lane), json=body,
-                              timeout=min(_TIMEOUT_S, remaining)) as response:
+                              timeout=_timeout(remaining)) as response:
                 if response.status_code != 200:
                     response.read()
                     raise RuntimeError(f"HTTP {response.status_code}")

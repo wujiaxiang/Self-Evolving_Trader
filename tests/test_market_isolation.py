@@ -45,7 +45,9 @@ def test_two_saved_positions_and_context(make):
             e._worker_step()
             assert e.runner.state.position.entry == 102
             assert e._pending_file().name == f'.pending_labels_{e.instance_id}.json'
-            assert e.heat.cache_path.name == f'.heat_{e.instance_id}_spot_cache.jsonl'
+            assert e.heat.cache_path.name == f'.heat_{e.instance_id}_cache.jsonl'
+            assert e._heat_feeds['binance_spot'].cache_path.name == (
+                f'.heat_{e.instance_id}_spot_cache.jsonl')
     assert a._checkpoint_path != b._checkpoint_path
     for e in (b, a):
         other = make(e.instance_id, e.interval)
