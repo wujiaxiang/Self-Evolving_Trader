@@ -1,0 +1,49 @@
+# 单机部署：docker compose up -d --build
+# 环境变量优先级：本文件 environment > .env 文件 > 镜像默认值。
+services:
+  trader:
+    build: .
+    image: self-evolving-trader:latest
+    container_name: set-trader
+    restart: unless-stopped
+
+    env_file:
+      - path: .env
+        required: false          # 没建 .env 也能起，此时 AI 决策会提示缺 Key
+
+    environment:
+      # 行情出口：容器内 127.0.0.1 是容器自己。宿主机直连正常就留空；
+      # 宿主机需要本地转发时填 http://host.docker.internal:8899（见 DEPLOY.md）
+      BINANCE_API_BASE: ${BINANCE_API_BASE:-}
+      # 交易成本（bp），与 start.sh 默认口径一致：taker 5bp + 滑点 0.05 + 点差 0.04
+      TRADER_COMMISSION_BPS: ${TRADER_COMMISSION_BPS:-5.0}
+      TRADER_SLIPPAGE_BPS: ${TRADER_SLIPPAGE_BPS:-0.05}
+      TRADER_SPREAD_BPS: ${TRADER_SPREAD_BPS:-0.04}
+      PORT: "8777"
+
+    ports:
+      - "127.0.0.1:8777:8777"    # 只给宿主机反代访问，不直接暴露公网
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    healthcheck:
+      test: ["CMD", "python", "deploy/healthcheck.py"]
+      interval: 30s
+      timeout: 6s
+      start_period: 90s
+      retries: 3
+
+    # 如需跨容器重建保留设置页配置与挂单热力图缓存，先手动 touch 文件再放开：
+    #   touch web/.live_settings.json web/.heat_cache.jsonl
+    # volumes:
+    #   - ./web/.live_settings.json:/app/web/.live_settings.json
+    #   - ./web/.heat_cache.jsonl:/app/web/.heat_cache.jsonl
+    #   - ./episodes_live:/app/episodes_live
+    #   - ./knowledge/cards_live:/app/knowledge/cards_live
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

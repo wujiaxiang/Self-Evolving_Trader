@@ -1,0 +1,48 @@
+[Unit]
+Description=Self-Evolving Trader (FastAPI / uvicorn, 8777)
+Documentation=file:///opt/Self-Evolving_Trader/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+# 5 次/60 秒内起不来就停止重试，避免无限重启刷爆日志
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=trader
+Group=trader
+WorkingDirectory=/opt/Self-Evolving_Trader
+
+# AI_API_KEY / BINANCE_API_BASE / TRADER_*_BPS 放这里（root:trader 0640）
+EnvironmentFile=-/etc/self-evolving-trader/env
+Environment=PYTHONUNBUFFERED=1
+Environment=PORT=8777
+
+# 只监听回环，公网入口交给 nginx（见 deploy/nginx/self-evolving-trader.conf）
+ExecStart=/opt/Self-Evolving_Trader/.venv/bin/python -m uvicorn web.server:app \
+    --host 127.0.0.1 --port 8777 --log-level info
+# 重载：SIGHUP 只会被 uvicorn 忽略，改代码请用 restart
+ExecReload=/bin/kill -HUP $MAINPID
+
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+# 日志统一进 journald：journalctl -u self-evolving-trader -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=set-trader
+
+# ---- 基础加固 ----
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/Self-Evolving_Trader
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

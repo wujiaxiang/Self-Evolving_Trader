@@ -1,0 +1,29 @@
+# 构建上下文裁剪：代码要、运行产物和密钥不要
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.log
+
+# 运行产物
+episodes/*.json
+episodes.csv
+episodes_live/
+knowledge/cards/*.jsonl
+knowledge/cards_live/
+knowledge/cards/compressed_out/
+viz/index.json
+web/.heat*.jsonl
+
+# 含密钥/本机状态，绝不进镜像
+.env
+web/.model_cfg.json
+web/.live_settings.json
+web/.multi_settings.json
+
+# 文档与截图不参与运行
+qunyou/
+*.md
+tests/
