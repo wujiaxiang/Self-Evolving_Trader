@@ -1,0 +1,16 @@
+# 运行时依赖（Python 3.13）
+# 版本为本次部署实测通过的组合；pandas/numpy 允许更旧的 2.x / 1.26 也可运行。
+fastapi==0.141.1
+uvicorn==0.44.0
+httpx==0.28.1
+pandas==3.0.5
+numpy==2.5.3
+pyarrow==26.0.1
+
+# 可选：只有开启「订单流/期权辅助」才需要（实时盘口/逐笔 WebSocket）
+websocket-client==1.9.0
+
+# 仅跑测试需要
+pytest==9.1.1
+
+# 不装也能起服务：MetaTrader5（仅 Windows）、tvDatafeed（TradingView 数据源，git 安装）
