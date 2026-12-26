@@ -184,6 +184,12 @@ sudo nginx -t && sudo systemctl reload nginx
 
 要点：80→443 跳转；Basic Auth（或换成 SSO/OAuth 网关）；`limit_req` 限流（页面 1s 轮询，单用户约 3 r/s，配置给到 10 r/s + burst 30）；`/api/stream` 单独关 `proxy_buffering` 并把 `proxy_read_timeout` 放到 1h，否则 AI 逐字流会被缓冲住；补 `X-Frame-Options` 等安全头。
 
+装 nginx 时的两个坑（已在沙箱实测）：
+
+- 直接 `apt-get install nginx` 报 `Unable to locate package nginx`，要先 `apt-get update`；
+- 容器/沙箱里 `invoke-rc.d: policy-rc.d denied execution of start`，装完不会自动起，需要 `systemctl start nginx`（systemd 环境）或手工 `/usr/sbin/nginx`；
+- `nginx -t` 会真正去读 `ssl_certificate` 指向的证书文件，证书还没签发时先指向自签证书或注释掉 443 server 再测。
+
 ## 8. 本次部署与验证结论
 
 | 项目 | 结果 |
@@ -194,6 +200,6 @@ sudo nginx -t && sudo systemctl reload nginx
 | 页面 | 桌面浏览器打开 `http://localhost:8777/`，顶栏价格、M15 主图、H1、右栏均渲染，无"连接中断" |
 | 容器路径 | 沙箱无 Docker daemon，无法 `docker build`；改用"干净 venv + 镜像 CMD + 同一份 `requirements.txt` + 同一探针"在 8778 实跑：`healthcheck.py` 返回 `ok ... price=3624.89` 退出 0；停服务后探针返回 `unhealthy` 退出 1。compose YAML 已用 PyYAML 解析校验 |
 | systemd | 沙箱 PID 1 是 tini 不是 systemd，无法 `systemctl start`；`systemd-analyze verify` 校验 unit 语法与加固指令，退出码 0 |
-| nginx | 沙箱未装 nginx，配置未做 `nginx -t`；上线前必须在目标机执行一次 |
+| nginx | 沙箱已装 nginx 1.26.3（`apt-get update && apt-get install -y nginx`），`nginx -t` 通过；另用同构的临时 server（去 TLS/Basic Auth、监听 18088）实测反代：`/` 200、`/api/state` 200、`/api/stream` 返回 `text/event-stream` + chunked |
 
 唯一空缺仍是 AI Key：不配置时每根 K 线会失败一次并提示"请先在设置页填写当前接口的 API Key"，行情与页面不受影响。
